@@ -85,6 +85,9 @@ legado://import/bookSource?src=https://raw.githubusercontent.com/hehecat/fq-api/
 | `GET /api/book/{book_id}/directory` | 目录 |
 | `GET /api/book/{book_id}/chapter/{item_id}` | 章节 |
 | `GET /api/book/{book_id}/chapter/{item_id}/raw` | 章节 + HTML |
+| `GET /api/book/{book_id}/chapter/{item_id}/comments` | 段评统计（整章每段评论数） |
+| `GET /api/book/{book_id}/chapter/{item_id}/comments/{para_index}?count=&cursor=&sort=` | 某一段的段评列表 |
+| `GET /api/comment/{comment_id}/replies?count=&cursor=` | 某条段评的楼中楼回复 |
 
 ### 构建运行
 
@@ -115,6 +118,7 @@ python3 tools/build_font_map.py --from-search '我不是戏神'
 | `FQ_ENABLE_ADB` | `false` | adb 兜底 |
 | `FQ_SIGNER_URL` | - | 签名 sidecar（`/sign`） |
 | `FQ_API_BASE` | App API 基址 | full 请求用 |
+| `FQ_DEVICE_FILE` | `data/device.json` | 段评设备身份缓存（首次自动注册） |
 
 ### 数据源策略（Rust 服务）
 
@@ -122,6 +126,20 @@ python3 tools/build_font_map.py --from-search '我不是戏神'
 搜索/简介/目录  → fanqienovel.com Web
 章节默认        → 阅读页 SSR + font_maps 查表
 章节可选        → 本地 AES 缓存 / FQ_SIGNER_URL full / ADB
+段评            → App commentapi + 四神签名（设备身份首次自动注册）
+```
+
+段评示例：
+
+```shell
+# 整章段评统计：返回 paragraphs[].para_index / count / user_count ...
+curl 'http://127.0.0.1:18080/api/book/7276384138653862966/chapter/7283421685154480674/comments'
+
+# 第 15 段的段评列表（sort：1=智能热门，3=时间倒序）
+curl 'http://127.0.0.1:18080/api/book/7276384138653862966/chapter/7283421685154480674/comments/15?count=20&sort=1'
+
+# 某条段评的回复
+curl 'http://127.0.0.1:18080/api/comment/7677057699699786558/replies?count=20'
 ```
 
 字体映射 **离线生成**，运行时只做 HashMap 查表。

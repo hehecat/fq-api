@@ -7,3 +7,4 @@
 /data/font_cache/
 *.log
 .DS_Store
+/data/device.json

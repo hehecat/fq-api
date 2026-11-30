@@ -2,6 +2,7 @@ mod crypto;
 mod fontmap;
 mod models;
 mod services;
+mod sign;
 mod state;
 
 use axum::{
@@ -63,6 +64,15 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/book/{book_id}/directory", get(directory))
         .route("/api/book/{book_id}/chapter/{item_id}", get(chapter))
         .route("/api/book/{book_id}/chapter/{item_id}/raw", get(chapter_raw))
+        .route(
+            "/api/book/{book_id}/chapter/{item_id}/comments",
+            get(chapter_comments),
+        )
+        .route(
+            "/api/book/{book_id}/chapter/{item_id}/comments/{para_index}",
+            get(chapter_comment_list),
+        )
+        .route("/api/comment/{comment_id}/replies", get(comment_replies))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
@@ -82,7 +92,7 @@ async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     Json(serde_json::json!({
         "ok": true,
         "service": "fq-api",
-        "features": ["search", "book", "directory", "chapter", "font_decode"],
+        "features": ["search", "book", "directory", "chapter", "font_decode", "paragraph_comments"],
         "has_aes_key": state.crypto.any_key().is_some(),
         "key_version": state.crypto.any_key().map(|(v,_)| v),
         "font_map_dir": state.fonts.map_dir().display().to_string(),
@@ -128,6 +138,70 @@ async fn chapter_raw(
     Path((book_id, item_id)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, ApiError> {
     let data = state.chapter.get_chapter(&book_id, &item_id, true).await?;
+    Ok(Json(serde_json::json!({ "code": 0, "data": data })))
+}
+
+#[derive(Debug, Deserialize)]
+struct CommentListQuery {
+    #[serde(default = "default_comment_count")]
+    count: u32,
+    #[serde(default)]
+    cursor: String,
+    #[serde(default = "default_comment_sort")]
+    sort: i64,
+    #[serde(default)]
+    item_version: String,
+}
+
+fn default_comment_count() -> u32 {
+    20
+}
+fn default_comment_sort() -> i64 {
+    1
+}
+
+async fn chapter_comments(
+    State(state): State<Arc<AppState>>,
+    Path((book_id, item_id)): Path<(String, String)>,
+) -> Result<impl IntoResponse, ApiError> {
+    let data = state.comments.stats(&book_id, &item_id).await?;
+    Ok(Json(serde_json::json!({ "code": 0, "data": data })))
+}
+
+async fn chapter_comment_list(
+    State(state): State<Arc<AppState>>,
+    Path((book_id, item_id, para_index)): Path<(String, String, i64)>,
+    Query(q): Query<CommentListQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let data = state
+        .comments
+        .list(
+            &book_id,
+            &item_id,
+            para_index,
+            q.count,
+            &q.cursor,
+            q.sort,
+            &q.item_version,
+        )
+        .await?;
+    Ok(Json(serde_json::json!({ "code": 0, "data": data })))
+}
+
+#[derive(Debug, Deserialize)]
+struct ReplyQuery {
+    #[serde(default = "default_comment_count")]
+    count: u32,
+    #[serde(default)]
+    cursor: String,
+}
+
+async fn comment_replies(
+    State(state): State<Arc<AppState>>,
+    Path(comment_id): Path<String>,
+    Query(q): Query<ReplyQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let data = state.comments.replies(&comment_id, q.count, &q.cursor).await?;
     Ok(Json(serde_json::json!({ "code": 0, "data": data })))
 }
 
