@@ -338,7 +338,7 @@ pub fn encrypt_ladon(khronos: i64, random4: &[u8; 4]) -> String {
 
     let mut out = [0u8; 68];
     out[..4].copy_from_slice(random4);
-    for (idx, chunk) in plain[..total].chunks_exact(16).enumerate() {
+    for (idx, chunk) in plain[..total].as_chunks::<16>().0.iter().enumerate() {
         let mut d0 = u64::from_le_bytes(chunk[0..8].try_into().unwrap());
         let mut d1 = u64::from_le_bytes(chunk[8..16].try_into().unwrap());
         for &h in &keys {
@@ -367,7 +367,7 @@ fn simon_key_expansion(key32: &[u8; 32]) -> [u64; 72] {
 }
 
 fn simon_encrypt_in_place(buf: &mut [u8], rk: &[u64; 72]) {
-    for block in buf.chunks_exact_mut(16) {
+    for block in buf.as_chunks_mut::<16>().0 {
         let mut x = u64::from_le_bytes(block[0..8].try_into().unwrap());
         let mut y = u64::from_le_bytes(block[8..16].try_into().unwrap());
         for &k in rk {

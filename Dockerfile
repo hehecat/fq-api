@@ -2,12 +2,13 @@ FROM rust:1-slim-trixie AS builder
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
- && cargo build --release --locked \
- && rm -rf src target/release/fq-api target/release/deps/fq_api* target/release/.fingerprint/fq-api-*
+RUN mkdir -p src benches && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && echo 'fn main() {}' > benches/hotpaths.rs \
+ && cargo build --release --locked --bin fq-api \
+ && rm -rf src benches target/release/fq-api target/release/deps/fq_api* target/release/.fingerprint/fq-api-*
 
 COPY src ./src
-RUN cargo build --release --locked
+COPY benches ./benches
+RUN cargo build --release --locked --bin fq-api
 
 FROM debian:trixie-slim
 
