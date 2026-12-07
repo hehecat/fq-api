@@ -17,21 +17,14 @@ impl AppState {
     pub fn new() -> Result<Self> {
         let crypto = Arc::new(CryptoStore::new());
         let fonts = Arc::new(FontMapStore::new());
-        let web = WebClient::with_fonts(fonts.clone())?;
-        let chapter = ChapterService::new(web.clone(), crypto.clone())?;
+        let web = WebClient::with_fonts(Arc::clone(&fonts))?;
+        let chapter = ChapterService::new(web.clone(), Arc::clone(&crypto))?;
         let comment_http = reqwest::Client::builder()
             .user_agent("com.dragon.read/73733")
             .timeout(std::time::Duration::from_secs(30))
             .gzip(true)
             .build()?;
-        let device = DeviceManager::new(comment_http.clone());
-        let comments = CommentService::new(comment_http, device);
-        Ok(Self {
-            web,
-            chapter,
-            comments,
-            crypto,
-            fonts,
-        })
+        let comments = CommentService::new(comment_http.clone(), DeviceManager::new(comment_http));
+        Ok(Self { web, chapter, comments, crypto, fonts })
     }
 }
