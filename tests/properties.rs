@@ -426,3 +426,58 @@ fn prop_stats_sorted_positive_and_sum_matches() {
         assert_eq!(resp["total"].as_i64().unwrap(), sum);
     }
 }
+
+/// Doc claim: content = base64(iv[16] || AES-128-CBC-PKCS7(gzip(html))) or raw UTF-8.
+#[test]
+fn prop_aes_cbc_pkcs7_gzip_roundtrip() {
+    use aes::Aes128;
+    use cbc::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+    use flate2::{write::GzEncoder, Compression};
+    use fq_api::crypto::decrypt_and_decompress;
+    use std::io::Write;
+
+    type Aes128CbcEnc = cbc::Encryptor<Aes128>;
+    let mut r = rng(0xAE5128);
+    let alpha: Vec<char> = "abc123<p>中文段落测试</p>\n".chars().collect();
+    for i in 0..100 {
+        let mut key = [0u8; 16];
+        let mut iv = [0u8; 16];
+        r.fill(&mut key);
+        r.fill(&mut iv);
+        let html = rand_str(&mut r, &alpha, 120);
+        let payload = if i % 2 == 0 {
+            let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+            enc.write_all(html.as_bytes()).unwrap();
+            enc.finish().unwrap()
+        } else {
+            html.as_bytes().to_vec()
+        };
+        let ct = Aes128CbcEnc::new_from_slices(&key, &iv)
+            .unwrap()
+            .encrypt_padded_vec_mut::<Pkcs7>(&payload);
+        let mut wire = Vec::with_capacity(16 + ct.len());
+        wire.extend_from_slice(&iv);
+        wire.extend_from_slice(&ct);
+        let out = decrypt_and_decompress(&B64.encode(wire), &hex::encode(key)).unwrap();
+        assert_eq!(out, html);
+    }
+}
+
+/// Doc claim: built-in font maps c207f68a84deae3 (search) and dc027189e0ba4cd (reader) load cleanly.
+#[test]
+fn builtin_font_maps_load_and_decode() {
+    let store = fq_api::fontmap::FontMapStore::with_dir("font_maps");
+    for id in ["c207f68a84deae3", "dc027189e0ba4cd"] {
+        assert!(store.load_font(id).is_ok(), "failed to load font map {id}");
+    }
+}
+
+/// Doc claim: deploy/adapter.py clamps search size to <= 10 and serves documented paths.
+#[test]
+fn adapter_contract_enforced() {
+    let src = std::fs::read_to_string("deploy/adapter.py").unwrap();
+    assert!(src.contains("min(10,"), "adapter.py must clamp search size <= 10");
+    for route in ["/health", "/search", "/api/search", "/book/", "/toc/", "/chapter/"] {
+        assert!(src.contains(route), "adapter.py missing route {route}");
+    }
+}

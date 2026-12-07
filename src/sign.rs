@@ -390,7 +390,7 @@ fn push_varint(out: &mut Vec<u8>, v: u64) {
 }
 
 fn push_pb_varint(out: &mut Vec<u8>, idx: u32, val: u64) {
-    push_varint(out, ((idx << 3) | 0) as u64);
+    push_varint(out, (idx << 3) as u64);
     push_varint(out, val);
 }
 

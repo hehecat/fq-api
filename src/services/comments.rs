@@ -48,6 +48,7 @@ impl CommentService {
         Ok(out)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn list(
         &self,
         book_id: &str,

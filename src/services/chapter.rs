@@ -44,17 +44,17 @@ impl ChapterService {
 
     pub async fn get_chapter(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<ChapterData> {
         validate_path_id(item_id)?;
-        if let Some(data) = self.from_local_cache(book_id, item_id, include_html)? {
+        if let Some(data) = self.load_local_cache(book_id, item_id, include_html)? {
             return Ok(data);
         }
         if self.signer_url.is_some() {
-            match self.from_app_full(book_id, item_id, include_html).await {
+            match self.fetch_app_full(book_id, item_id, include_html).await {
                 Ok(v) => return Ok(v),
                 Err(e) => tracing::warn!("app full failed: {e:#}"),
             }
         }
         if self.enable_adb {
-            match self.from_adb(book_id, item_id, include_html).await {
+            match self.fetch_adb(book_id, item_id, include_html).await {
                 Ok(v) => return Ok(v),
                 Err(e) => tracing::warn!("adb chapter failed: {e:#}"),
             }
@@ -93,7 +93,7 @@ impl ChapterService {
         Ok(())
     }
 
-    fn from_local_cache(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<Option<ChapterData>> {
+    fn load_local_cache(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<Option<ChapterData>> {
         if !include_html {
             let plain = Self::plaintext_dir().join(format!("{item_id}.txt"));
             if plain.exists() {
@@ -138,7 +138,7 @@ impl ChapterService {
         })
     }
 
-    async fn from_app_full(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<ChapterData> {
+    async fn fetch_app_full(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<ChapterData> {
         let signer = self.signer_url.as_ref().unwrap();
         let base = std::env::var("FQ_API_BASE").unwrap_or_else(|_| "https://api5-normal-sinfonlineb.fqnovel.com".into());
         let device_id = std::env::var("FQ_DEVICE_ID").unwrap_or_else(|_| "3225306743964489".into());
@@ -187,7 +187,7 @@ impl ChapterService {
         bail!("unexpected full response: {body}")
     }
 
-    async fn from_adb(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<ChapterData> {
+    async fn fetch_adb(&self, book_id: &str, item_id: &str, include_html: bool) -> Result<ChapterData> {
         let uri = format!("dragon1967://reading?bookId={book_id}&itemId={item_id}");
         let _ = self.adb(&["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", &uri]).await;
         tokio::time::sleep(Duration::from_secs(3)).await;
