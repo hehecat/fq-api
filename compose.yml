@@ -1,0 +1,32 @@
+services:
+  fqnovel-local:
+    image: gxmandppx/unidbg-fq:latest
+    container_name: fqnovel-local
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      SERVER_PORT: "9999"
+    ports:
+      - "127.0.0.1:18090:9999"
+
+  fq-api:
+    image: ghcr.io/hehecat/fq-api:latest
+    container_name: fq-api
+    restart: unless-stopped
+    depends_on:
+      - fqnovel-local
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "18092"
+      FQ_UPSTREAM: http://fqnovel-local:9999
+      FQ_COMMENTS_UPSTREAM: http://127.0.0.1:18092
+      FQ_LISTEN_HOST: 0.0.0.0
+      FQ_LISTEN_PORT: "18091"
+      FQ_PUBLIC: ${FQ_PUBLIC:-http://127.0.0.1:18091}
+    volumes:
+      - ./data:/app/data
+      # - ./font_maps:/app/font_maps:ro
+      # - ./sources:/app/sources:ro
+    ports:
+      - "18091:18091"
+      - "18092:18092"

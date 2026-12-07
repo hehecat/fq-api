@@ -119,6 +119,29 @@ python3 tools/build_font_map.py --from-search '我不是戏神'
 | `FQ_SIGNER_URL` | - | 签名 sidecar（`/sign`） |
 | `FQ_API_BASE` | App API 基址 | full 请求用 |
 | `FQ_DEVICE_FILE` | `data/device.json` | 段评设备身份缓存（首次自动注册） |
+| `FQ_ENABLE_ADAPTER` | `true`（容器镜像） | 容器内是否同时拉起 `deploy/adapter.py` 统一入口 |
+| `FQ_UPSTREAM` | `http://127.0.0.1:18080` | `adapter.py` 上游 `unidbg-fq` 地址（Compose 内为 `http://fqnovel-local:9999`） |
+| `FQ_COMMENTS_UPSTREAM` | - | `adapter.py` 段评转发目标（容器内为 `http://127.0.0.1:18092`） |
+| `FQ_PUBLIC` | `http://127.0.0.1:18091` | `adapter.py` 拼接绝对目录/章节 URL 使用的外部基址 |
+| `FQ_SOURCE_DIR` | `deploy/` | `adapter.py` 对外提供 `*.json` 书源静态分发的目录 |
+
+### Docker / GHCR 部署（推荐）
+
+推送 `main` 分支或 `v*` tag 后，[`.github/workflows/build.yml`](./.github/workflows/build.yml) 会自动构建一体镜像（包含 Rust `fq-api` + Python `deploy/adapter.py`）并推送至 `ghcr.io/hehecat/fq-api:latest`。
+
+配合仓库根目录 [`compose.yml`](./compose.yml)（2 容器架构：`fq-api` + `fqnovel-local`）：
+
+```bash
+# 拉取最新镜像并启动（如需公网域名拼绝对 URL，可设置 FQ_PUBLIC）
+FQ_PUBLIC=https://your-domain.example.com docker compose pull && docker compose up -d
+
+# 日常更新
+docker compose pull && docker compose up -d
+```
+
+- **统一入口（`:18091`）**：同时提供 Full 完整正文（`/search`、`/book/{id}`、`/toc/{id}`、`/chapter/{bid}/{iid}`）、书源 JSON 静态分发（如 `/legado-booksource-full.json`）以及段评转发（`/api/book/{bid}/chapter/{iid}/comments`、`/api/book/{bid}/chapter/{iid}/comments/{para_index}`、`/api/comment/{cid}/replies`）。
+- **Rust 直连端口（`:18092`）**：仅暴露 Rust `fq-api`（网页源 + 段评）。
+- **持久化目录**：`./data` 挂载至 `/app/data`（保存 `device.json`、章节缓存等）；如需自定义字体映射或额外书源 JSON，可取消 [`compose.yml`](./compose.yml) 中 `./font_maps` 与 `./sources` 的注释。
 
 ### 数据源策略（Rust 服务）
 
@@ -183,9 +206,13 @@ systemctl status fq-full-adapter cloudflared
 ```text
 fq-api/
   src/                      # Rust 服务
+  deploy/                   # 适配层 (adapter.py) 与容器入口 (entrypoint.sh)
   font_maps/                # 预生成字体映射
   tools/build_font_map.py   # 离线生成映射
   data/                     # 运行时缓存（正文默认不提交）
+  .github/workflows/        # GitHub Actions 自动构建推送 GHCR
+  Dockerfile                # 多阶段构建（Rust + Python adapter）
+  compose.yml               # GHCR 2 容器一键部署
   legado-booksource-full.json
   legado-booksource.json
   FULL-VPS.md

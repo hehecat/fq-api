@@ -7,6 +7,7 @@ Public:   https://fq-full.oyufen.com  (via cloudflared -> :18081)
 from __future__ import annotations
 
 import json
+import os
 import re
 import traceback
 import urllib.error
@@ -14,16 +15,38 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UPSTREAM = "http://127.0.0.1:18080"
-PUBLIC = "https://fq-full.oyufen.com"
+UPSTREAM = os.environ.get("FQ_UPSTREAM", "http://127.0.0.1:18080").rstrip("/")
+COMMENTS_UPSTREAM = os.environ.get("FQ_COMMENTS_UPSTREAM", "").rstrip("/")
+PUBLIC = os.environ.get("FQ_PUBLIC", "https://fq-full.oyufen.com").rstrip("/")
+LISTEN_HOST = os.environ.get("FQ_LISTEN_HOST", "127.0.0.1")
+LISTEN_PORT = int(os.environ.get("FQ_LISTEN_PORT", "18081"))
+SOURCE_DIR = os.path.realpath(
+    os.environ.get("FQ_SOURCE_DIR", os.path.dirname(os.path.abspath(__file__)))
+)
+SOURCE_NAME_RE = re.compile(r"[A-Za-z0-9._-]+\.json")
 UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 
 
-def upstream_get(path_qs: str, timeout: int = 90):
-    url = UPSTREAM + path_qs
+def read_source_json(name: str):
+    """Return whitelisted booksource JSON bytes from SOURCE_DIR without traversal."""
+    if not SOURCE_NAME_RE.fullmatch(name):
+        return None
+    fp = os.path.realpath(os.path.join(SOURCE_DIR, name))
+    if not fp.startswith(SOURCE_DIR + os.sep) or not os.path.isfile(fp):
+        return None
+    with open(fp, "rb") as f:
+        return f.read()
+
+
+def get_from(base_url: str, path_qs: str, timeout: int = 60):
+    url = base_url + path_qs
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, r.read(), dict(r.headers)
+
+
+def upstream_get(path_qs: str, timeout: int = 90):
+    return get_from(UPSTREAM, path_qs, timeout=timeout)
 
 
 def j(data, status=200):
@@ -73,10 +96,15 @@ class Handler(BaseHTTPRequestHandler):
                         "ok": True,
                         "service": "fq-full-adapter",
                         "upstream": UPSTREAM,
+                        "comments_upstream": COMMENTS_UPSTREAM or None,
                         "public": PUBLIC,
                     }
                 )
                 return self._send(status, body)
+
+            src = read_source_json(path.lstrip("/"))
+            if src is not None:
+                return self._send(200, src, "application/json; charset=utf-8")
 
             if path in ("/search", "/api/search"):
                 key = (qs.get("key") or qs.get("q") or qs.get("query") or [""])[0]
@@ -243,6 +271,39 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 return self._send(*j({"code": 0, "message": "success", "data": out, "success": True}))
 
+            comments_path = None
+            m = re.fullmatch(
+                r"/api/book/(\d+)/chapter/(\d+)/comments(?:/(-?\d+))?", path
+            ) or re.fullmatch(
+                r"/chapter/(\d+)/(\d+)/comments(?:/(-?\d+))?", path
+            )
+            if m:
+                bid, iid, para_idx = m.group(1), m.group(2), m.group(3)
+                comments_path = f"/api/book/{bid}/chapter/{iid}/comments" + (
+                    f"/{para_idx}" if para_idx is not None else ""
+                )
+            else:
+                m = re.fullmatch(r"(?:/api)?/comment/(\d+)/replies", path)
+                if m:
+                    comments_path = f"/api/comment/{m.group(1)}/replies"
+
+            if comments_path is not None:
+                if not COMMENTS_UPSTREAM:
+                    return self._send(
+                        *j(
+                            {"code": 503, "message": "comments upstream not configured", "data": None},
+                            503,
+                        )
+                    )
+                target_qs = comments_path + (f"?{parsed.query}" if parsed.query else "")
+                st, raw, hdrs = get_from(COMMENTS_UPSTREAM, target_qs, timeout=60)
+                ctype = (
+                    hdrs.get("Content-Type")
+                    or hdrs.get("content-type")
+                    or "application/json; charset=utf-8"
+                )
+                return self._send(st, raw, ctype)
+
             return self._send(*j({"code": 404, "message": f"not found: {path}", "data": None}, 404))
         except urllib.error.HTTPError as e:
             try:
@@ -256,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    host, port = "127.0.0.1", 18081
+    host, port = LISTEN_HOST, LISTEN_PORT
     httpd = ThreadingHTTPServer((host, port), Handler)
     print(f"fq-full-adapter on http://{host}:{port} -> {UPSTREAM}", flush=True)
     httpd.serve_forever()

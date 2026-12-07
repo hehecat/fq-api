@@ -1,0 +1,9 @@
+.git
+.github
+target
+data/chapters
+data/device.json
+data/crypt_keys.json
+data/font_cache
+*.log
+.DS_Store
